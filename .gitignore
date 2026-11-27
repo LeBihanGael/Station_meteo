@@ -1,0 +1,10 @@
+# Fichier de configuration avec le mot de passe : NE JAMAIS LE PUBLIER
+config.ini
+
+# Fichiers de Visual Studio et de compilation
+.vs/
+x64/
+Win32/
+Debug/
+Release/
+*.user

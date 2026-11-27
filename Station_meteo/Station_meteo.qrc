@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/Station_meteo">
+        <file>K8055D.dll</file>
+        <file>k8055d.lib</file>
+    </qresource>
+</RCC>
