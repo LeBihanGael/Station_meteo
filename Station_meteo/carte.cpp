@@ -1,81 +1,91 @@
-/**
- * @file carte.cpp
- * @brief Implémentation de la classe CarteK8055.
- */
+//*********************************************************************************************
+//* Programme : carte.cpp                                                 Date : 27/11/2026
+//*--------------------------------------------------------------------------------------------
+//* Dernière mise à jour : 27/11/2026
+//*
+//* Programmeurs : Antoine Deschamps                                               Classe : CIEL2
+//*                Gaël Le Bihan
+//*--------------------------------------------------------------------------------------------
+//* But : Fonctions pour ouvrir, fermer, lire les valeurs renvoyés par la carte
+//* Programmes associés : carte.h
+//*********************************************************************************************
 #include "carte.h"
+#include <QLibrary>
 
-CarteK8055::CarteK8055(int adresse)
-    : m_openDevice(nullptr), m_closeDevice(nullptr), m_readAnalogChannel(nullptr),
-      m_adresse(adresse), m_ouverte(false)
+CarteK8055::CarteK8055()
 {
+    OpenDevice = nullptr;
+    CloseDevice = nullptr;
+    ReadAnalogChannel = nullptr;
+    ouverte = false;
 }
 
+//---------------------------------------------------------------------------------------------
+//* Fonction pour fermer l'acces a la carte
+//* Paramètres :
+//*
+//* Valeur de retour : 
+//---------------------------------------------------------------------------------------------
 CarteK8055::~CarteK8055()
 {
     fermer();
 }
 
-bool CarteK8055::ouvrir()
+//---------------------------------------------------------------------------------------------
+//* Fonction permettent d'ouvrir l'acces à la carte pour se connecter
+//* Paramètres :
+//*  - int adresse : l'adresse de la carte, port USB.
+//*
+//* Valeur de retour : true si la carte est trouvée, false si elle est pas trouvée ou si il manque la DLL
+//---------------------------------------------------------------------------------------------
+bool CarteK8055::ouvrir(int adresse)
 {
-    // 1. Chargement de la DLL (une seule fois)
-    if (!m_dll.isLoaded()) {
-        m_dll.setFileName("K8055D");
-        if (!m_dll.load()) {
-            m_erreur = "Impossible de charger K8055D.dll : " + m_dll.errorString();
-            return false;
-        }
+    if (ouverte)
+        return true;
 
-        // On récupère l'adresse des fonctions dont on a besoin
-        m_openDevice = reinterpret_cast<FctOpenDevice>(m_dll.resolve("OpenDevice"));
-        m_closeDevice = reinterpret_cast<FctCloseDevice>(m_dll.resolve("CloseDevice"));
-        m_readAnalogChannel = reinterpret_cast<FctReadAnalogChannel>(m_dll.resolve("ReadAnalogChannel"));
+    // on recupere les fonctions dans la DLL
+    OpenDevice = (T_OpenDevice)QLibrary::resolve("K8055D", "OpenDevice");
+    CloseDevice = (T_CloseDevice)QLibrary::resolve("K8055D", "CloseDevice");
+    ReadAnalogChannel = (T_ReadAnalogChannel)QLibrary::resolve("K8055D", "ReadAnalogChannel");
 
-        if (!m_openDevice || !m_closeDevice || !m_readAnalogChannel) {
-            m_erreur = "Fonctions introuvables dans K8055D.dll";
-            m_dll.unload();
-            return false;
-        }
-    }
+    if (OpenDevice == nullptr || CloseDevice == nullptr || ReadAnalogChannel == nullptr)
+        return false;  // DLL pas trouvee
 
-    // 2. Ouverture de la carte : OpenDevice renvoie l'adresse, ou -1 si la carte n'est pas trouvée
-    if (m_openDevice(m_adresse) == -1) {
-        m_erreur = QString("Carte K8055 introuvable à l'adresse %1").arg(m_adresse);
+    // OpenDevice renvoie -1 si la carte n'est pas branchee
+    if (OpenDevice(adresse) == -1)
         return false;
-    }
 
-    m_ouverte = true;
+    ouverte = true;
     return true;
 }
 
+//---------------------------------------------------------------------------------------------
+//* Fonction permettant de fermer l'acess a la carte
+//* Paramètres :
+//*
+//* Valeur de retour : 
+//---------------------------------------------------------------------------------------------
 void CarteK8055::fermer()
 {
-    if (m_ouverte) {
-        m_closeDevice();
-        m_ouverte = false;
+    if (ouverte) {
+        CloseDevice();
+        ouverte = false;
     }
 }
 
-bool CarteK8055::estOuverte() const
+//---------------------------------------------------------------------------------------------
+//* Fonction permettant de lire la tension renvoyer par la carte
+//* Paramètres :
+//*  - int canal : canal de la carte ou transite les données, comme la valeurs numériques
+//*
+//* Valeur de retour : int valeur, valeur de la tension obtenu de la valeur numérique.
+//---------------------------------------------------------------------------------------------
+double CarteK8055::lireTension(int canal)
 {
-    return m_ouverte;
-}
-
-int CarteK8055::lireValeur(int canal) const
-{
-    if (!m_ouverte) {
+    if (!ouverte)
         return 0;
-    }
-    return static_cast<int>(m_readAnalogChannel(canal));
-}
 
-double CarteK8055::lireTension(int canal) const
-{
-    // Convertisseur 8 bits : 0 -> 0 V et 255 -> 5 V
-    // donc U = N * 5 / 255 (un pas vaut environ 19,6 mV)
-    return lireValeur(canal) * TENSION_MAX / VALEUR_MAX;
-}
-
-QString CarteK8055::derniereErreur() const
-{
-    return m_erreur;
+    // CAN 8 bits : 0 -> 0 V et 255 -> 5 V
+    int valeur = ReadAnalogChannel(canal);
+    return valeur * 5.0 / 255;
 }

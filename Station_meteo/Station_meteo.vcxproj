@@ -101,8 +101,7 @@
     <ClCompile Include="bdd.cpp" />
     <ClInclude Include="carte.h" />
     <ClInclude Include="bdd.h" />
-    <None Include="config.ini" />
-    <None Include="station_meteo.sql" />
+    <None Include=".gitignore" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Condition="Exists('$(QtMsBuild)\qt.targets')">

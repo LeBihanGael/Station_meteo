@@ -1,98 +1,87 @@
-/**
- * @file Station_meteo.cpp
- * @brief Implémentation de la fenêtre principale.
- */
+//*********************************************************************************************
+//* Programme : Station_meteo.cpp                                                 Date : 27/11/2026
+//*--------------------------------------------------------------------------------------------
+//* Dernière mise à jour : 27/11/2026
+//*
+//* Programmeurs : Antoine Deschamps                                               Classe : CIEL2
+//*                Gaël Le Bihan
+//*--------------------------------------------------------------------------------------------
+//* But : Fonctions pour calculer la température, pour afficher les valeurs de tensions et de températures.
+//* Programmes associés : Station_meteo.h
+//*********************************************************************************************
 #include "Station_meteo.h"
 
-#include <QSettings>
-#include <QCoreApplication>
-#include <QFile>
+// reglages de la carte
+const int ADRESSE_CARTE = 0;   // cavaliers SK5 / SK6
+const int CANAL = 1;           // entree analogique de la sonde
 
-Station_meteo::Station_meteo(QWidget *parent)
-    : QMainWindow(parent), m_bddConnectee(false), m_nbMesures(0)
+// une mesure toutes les 5 s pendant 5 min -> 60 mesures
+const int PERIODE = 5000;
+const int NB_MESURES = 60;
+
+// etalonnage de la sonde : T = a * U + b
+const double A = 16.32;
+const double B = -22.94;
+
+
+Station_meteo::Station_meteo(QWidget* parent)
+    : QMainWindow(parent)
 {
     ui.setupUi(this);
+    nbMesures = 0;
 
-    // --- Lecture du fichier de configuration (non versionné : contient le mot de passe)
-    // On le cherche à côté de l'exécutable, sinon dans le dossier de travail
-    // (sous Visual Studio, c'est le dossier du projet).
-    QString chemin = QCoreApplication::applicationDirPath() + "/config.ini";
-    if (!QFile::exists(chemin)) {
-        chemin = "config.ini";
-    }
-    QSettings config(chemin, QSettings::IniFormat);
+    connect(&timer, &QTimer::timeout, this, &Station_meteo::acquerir);
 
-    int adresse = config.value("carte/adresse", 1).toInt();
-    m_canal = config.value("carte/canal", 1).toInt();
-    m_a = config.value("conversion/a", 16.32).toDouble();
-    m_b = config.value("conversion/b", -22.94).toDouble();
-
-    // L'adresse vient de l'application, pas de la classe
-    m_carte = new CarteK8055(adresse);
-
-    // Toutes les 5 s, le timer appelle acquerir()
-    connect(&m_timer, &QTimer::timeout, this, &Station_meteo::acquerir);
-
-    // --- Connexion à la base
-    m_bddConnectee = m_bdd.connecter(
-        config.value("bdd/pilote", "QODBC").toString(),
-        config.value("bdd/pilote_odbc", "MySQL ODBC 9.4 Unicode Driver").toString(),
-        config.value("bdd/hote", "localhost").toString(),
-        config.value("bdd/port", 3306).toInt(),
-        config.value("bdd/nom", "station_meteo").toString(),
-        config.value("bdd/utilisateur", "root").toString(),
-        config.value("bdd/motdepasse", "").toString());
-
-    if (!m_bddConnectee) {
-        ui.labelEtat->setText("Erreur BDD : " + m_bdd.derniereErreur());
-    }
+    if (!bdd.connecter())
+        ui.labelEtat->setText("Erreur BDD : " + bdd.erreur());
 }
 
-Station_meteo::~Station_meteo()
-{
-    delete m_carte;  // le destructeur de la carte la ferme
-}
-
+//---------------------------------------------------------------------------------------------
+//* Fonction permettent de démarrer la saisie des valeurs
+//* Paramètres :
+//*
+//* Valeur de retour : pas de valeur de retour, ca appelle la fonction acquérir.
+//---------------------------------------------------------------------------------------------
 void Station_meteo::on_boutonDemarrer_clicked()
 {
-    if (!m_carte->estOuverte() && !m_carte->ouvrir()) {
-        ui.labelEtat->setText("Erreur : " + m_carte->derniereErreur());
+    if (!carte.ouvrir(ADRESSE_CARTE)) {
+        ui.labelEtat->setText("Erreur : carte K8055 ou DLL introuvable");
         return;
     }
 
-    m_nbMesures = 0;
+    nbMesures = 0;
     ui.boutonDemarrer->setEnabled(false);
-    m_timer.start(PERIODE_MS);
-    acquerir();  // première mesure tout de suite
+    timer.start(PERIODE);
+    acquerir();  // premiere mesure sans attendre les 5 s
 }
 
+
+//---------------------------------------------------------------------------------------------
+//* Fonction permettent de d'acquérir les valeurs de la carte.
+//* Paramètres :
+//*
+//* Valeur de retour : Tension, température et le nombre de mesures afficher sur l'ui
+//---------------------------------------------------------------------------------------------
 void Station_meteo::acquerir()
 {
-    // 1. Lecture de la tension
-    double tension = m_carte->lireTension(m_canal);
+    double tension = carte.lireTension(CANAL);
+    double temperature = A * tension + B;
 
-    // 2. Conversion en température (coefficients issus de l'étalonnage)
-    double temperature = m_a * tension + m_b;
+    ui.labelTension->setText("Tension : " + QString::number(tension, 'f', 3) + " V");
+    ui.labelTemperature->setText("Température : " + QString::number(temperature, 'f', 1) + " °C");
 
-    // 3. Affichage
-    ui.labelTension->setText(QString("Tension : %1 V").arg(tension, 0, 'f', 3));
-    ui.labelTemperature->setText(QString("Température : %1 °C").arg(temperature, 0, 'f', 1));
+    nbMesures++;
+    QString etat = "Mesure " + QString::number(nbMesures) + " / " + QString::number(NB_MESURES);
 
-    // 4. Enregistrement
-    m_nbMesures++;
-    QString etat = QString("Mesure %1 / %2").arg(m_nbMesures).arg(NB_MESURES_MAX);
+    if (!bdd.enregistrer(tension, temperature))
+        etat += " (non enregistrée)";
 
-    if (!m_bddConnectee) {
-        etat += " (non enregistrée : pas de BDD)";
-    } else if (!m_bdd.enregistrer(tension, temperature)) {
-        etat += " - Erreur BDD : " + m_bdd.derniereErreur();
-    }
-    ui.labelEtat->setText(etat);
-
-    // 5. Arrêt automatique au bout de 5 minutes (60 mesures)
-    if (m_nbMesures >= NB_MESURES_MAX) {
-        m_timer.stop();
-        ui.labelEtat->setText(etat + " - Terminé");
+    // au bout de 5 min on arrete
+    if (nbMesures >= NB_MESURES) {
+        timer.stop();
         ui.boutonDemarrer->setEnabled(true);
+        etat += " - Terminé";
     }
+
+    ui.labelEtat->setText(etat);
 }

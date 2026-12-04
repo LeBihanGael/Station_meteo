@@ -52,7 +52,6 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <None Include="config.ini" />
-    <None Include="station_meteo.sql" />
+    <None Include=".gitignore" />
   </ItemGroup>
 </Project>
